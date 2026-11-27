@@ -2290,6 +2290,21 @@
       setMode(button.dataset.mode);
     }));
 
+    ['water', 'puzzle', 'tile', 'extend', 'data', 'euclid'].forEach((mode, index) => {
+      const mission = document.getElementById(`mission${index + 1}`);
+      const tab = modeTabs.find(button => button.dataset.mode === mode);
+      mission.setAttribute('role', 'button');
+      mission.tabIndex = 0;
+      mission.style.cursor = 'pointer';
+      mission.addEventListener('click', () => tab.click());
+      mission.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          mission.click();
+        }
+      });
+    });
+
     // 슬라이더 변경 핸들러 (오직 슬라이더 조정만 수행, 자동 표 기록 완전 제거)
     function onSliderChange() {
       let newA = parseInt(sliderA.value, 10);
