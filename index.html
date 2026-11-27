@@ -3006,6 +3006,8 @@
     /* ========================================================
        9. 미니 미션 판정기
        ======================================================== */
+    const completedMissions = Array(6).fill(false);
+
     function checkMissions() {
       const proofComplete = proofSteps.every((step, index) => proofAnswers[index].length === step.answers.length);
       btnResetTile.hidden = !State.tileSolved;
@@ -3014,9 +3016,10 @@
       const completed = [State.waterCompared, State.puzzleMissionDone, State.tileSolved,
         State.extensionSolved, State.formulaSolved, proofComplete];
       completed.forEach((done, index) => {
+        completedMissions[index] ||= done;
         const number = index + 1;
-        document.getElementById(`mission${number}`).classList.toggle('completed', done);
-        document.getElementById(`mBadge${number}`).textContent = done ? '✓' : number;
+        document.getElementById(`mission${number}`).classList.toggle('completed', completedMissions[index]);
+        document.getElementById(`mBadge${number}`).textContent = completedMissions[index] ? '✓' : number;
       });
     }
 
@@ -3176,6 +3179,7 @@
       try {
         localStorage.setItem(progressKey, JSON.stringify({
           mode: State.mode, a: State.a, b: State.b, snapTriples: State.snapTriples,
+          completedMissions,
           soundEnabled: State.soundEnabled, waterProgress: State.waterProgress,
           waterCompared: State.waterCompared, isPouring: State.isPouring,
           records: State.records, formula: slots.map(slot => slot.dataset.val),
@@ -3214,6 +3218,9 @@
       if (!saved || ![saved.a, saved.b].every(v => Number.isInteger(v) && v >= 1 && v <= 15)) return;
       restoringProgress = true;
       try {
+        completedMissions.forEach((done, index) => {
+          completedMissions[index] = done || saved.completedMissions?.[index] === true;
+        });
         State.a = saved.a;
         State.b = saved.b;
         sliderA.value = saved.a;
