@@ -1827,23 +1827,28 @@
         const { level, overflow, empty } = getWaterAmounts(model.capacity, received);
         drawLabel(title, x, y - 20, shapeOutline, 13);
         renderWaterTriangle(geom, remaining, level, angle, flow);
-        if (angle < 90 && overflow > 0 && State.isPouring) {
-          renderWaterOverflow(geom.sqC, overflow / State.c2, flow);
-        }
-
         const captionY = y + height * scale + 18;
         const c = Number(Math.sqrt(model.capacity).toFixed(2));
         drawLabel(`$c = ${c}$`, x, captionY, shapeC.ink, 12);
         if (overflow > 0) {
-          const barWidth = Math.min(94, column - 12) * overflow / State.c2;
+          const overflowStart = waterTravelShare + (1 - waterTravelShare) * model.capacity / State.c2;
+          const overflowProgress = Math.min(1, (flow - overflowStart) / (1 - overflowStart));
+          const collected = (State.c2 - model.capacity) * Math.max(0, (overflowProgress - 0.25) / 0.75);
+          const barWidth = Math.min(94, column - 12) * collected / State.c2;
           const yellowWidth = barWidth * State.a2 / State.c2;
+          const barLeft = x - barWidth / 2;
+          const barY = captionY + 13;
+          if (State.isPouring) {
+            renderWaterOverflow(geom.sqC, barY, barLeft + yellowWidth / 2,
+              barLeft + (yellowWidth + barWidth) / 2, overflowProgress);
+          }
           ctx.save();
           ctx.fillStyle = waterA.fill;
-          ctx.fillRect(x - barWidth / 2, captionY + 13, yellowWidth, 5);
+          ctx.fillRect(barLeft, barY, yellowWidth, 5);
           ctx.fillStyle = waterB.fill;
-          ctx.fillRect(x - barWidth / 2 + yellowWidth, captionY + 13, barWidth - yellowWidth, 5);
+          ctx.fillRect(barLeft + yellowWidth, barY, barWidth - yellowWidth, 5);
           ctx.restore();
-          drawLabel(`넘친 물 ${Number(overflow.toFixed(1))}`, x, captionY + 29, shapeB.ink, 11);
+          drawLabel(`넘친 물 ${Number(collected.toFixed(1))}`, x, captionY + 29, shapeB.ink, 11);
         } else if (State.waterProgress === 1) {
           const status = empty > 0 ? `빈 공간 ${Number(empty.toFixed(1))}` : '빈틈없이 채움';
           drawLabel(status, x, captionY + 29, shapeC.ink, 11);
@@ -1981,38 +1986,44 @@
       return (top + bottom) / 2;
     }
 
-    function renderWaterOverflow(square, overflowShare, flow) {
+    function renderWaterOverflow(square, barY, yellowX, redX, progress) {
       const [right, bottomRight, , left] = square;
       const depth = bottomRight.y - right.y;
       const spread = Math.min(16, depth * 0.22);
-      const strength = Math.min(1, overflowShare * 30, (1 - flow) * 16);
+      const head = Math.min(1, progress * 4);
+      const tail = Math.max(0, (progress - 0.75) * 4);
+      const bendY = bottomRight.y + 4;
 
       ctx.save();
       ctx.lineCap = 'round';
-      for (const [rim, direction, color] of [[right, 1, waterB], [left, -1, waterA]]) {
-        const pointAt = t => ({
-          x: rim.x + direction * (2 + spread * (1 - (1 - t) ** 2)),
-          y: rim.y + depth * t * t
-        });
-        ctx.globalAlpha = strength * 0.75;
+      for (const [rim, direction, color, barX] of [[right, 1, waterB, redX], [left, -1, waterA, yellowX]]) {
+        const bendX = rim.x + direction * spread;
+        const pointAt = t => {
+          const y = rim.y + (barY - rim.y) * t * t;
+          const outward = Math.min(1, (y - rim.y) / Math.max(1, depth * 0.25));
+          const inward = Math.max(0, (y - bendY) / (barY - bendY));
+          return { x: rim.x + (bendX - rim.x) * outward + (barX - bendX) * inward, y };
+        };
+        ctx.globalAlpha = 0.75;
         ctx.strokeStyle = color.fill;
         ctx.lineWidth = Math.max(1.5, Math.min(4, depth * 0.06));
         ctx.beginPath();
-        ctx.moveTo(rim.x, rim.y);
-        for (let i = 0; i <= 12; i++) {
-          const point = pointAt(i * strength / 12);
+        const start = pointAt(tail);
+        ctx.moveTo(start.x, start.y);
+        for (let i = 1; i <= 24; i++) {
+          const point = pointAt(tail + (head - tail) * i / 24);
           ctx.lineTo(point.x, point.y);
         }
         ctx.stroke();
 
         ctx.fillStyle = color.fill;
         for (let i = 0; i < 5; i++) {
-          const t = (flow * 9 + i / 5) % 1;
-          if (t > strength) continue;
+          const t = (progress * 5 + i / 5) % 1;
+          if (t < tail || t > head) continue;
           const point = pointAt(t);
-          ctx.globalAlpha = strength * (1 - t * 0.6);
+          ctx.globalAlpha = 1 - t * 0.4;
           ctx.beginPath();
-          ctx.arc(point.x + direction * 3, point.y, ctx.lineWidth * 0.45, 0, Math.PI * 2);
+          ctx.arc(point.x, point.y, ctx.lineWidth * 0.45, 0, Math.PI * 2);
           ctx.fill();
         }
       }
