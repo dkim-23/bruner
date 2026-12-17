@@ -1827,6 +1827,9 @@
         const { level, overflow, empty } = getWaterAmounts(model.capacity, received);
         drawLabel(title, x, y - 20, shapeOutline, 13);
         renderWaterTriangle(geom, remaining, level, angle, flow);
+        if (angle < 90 && overflow > 0 && State.isPouring) {
+          renderWaterOverflow(geom.sqC, overflow / State.c2, flow);
+        }
 
         const captionY = y + height * scale + 18;
         const c = Number(Math.sqrt(model.capacity).toFixed(2));
@@ -1976,6 +1979,44 @@
         else bottom = surface;
       }
       return (top + bottom) / 2;
+    }
+
+    function renderWaterOverflow(square, overflowShare, flow) {
+      const [right, bottomRight, , left] = square;
+      const depth = bottomRight.y - right.y;
+      const spread = Math.min(16, depth * 0.22);
+      const strength = Math.min(1, overflowShare * 30, (1 - flow) * 16);
+
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (const [rim, direction, color] of [[right, 1, waterB], [left, -1, waterA]]) {
+        const pointAt = t => ({
+          x: rim.x + direction * (2 + spread * (1 - (1 - t) ** 2)),
+          y: rim.y + depth * t * t
+        });
+        ctx.globalAlpha = strength * 0.75;
+        ctx.strokeStyle = color.fill;
+        ctx.lineWidth = Math.max(1.5, Math.min(4, depth * 0.06));
+        ctx.beginPath();
+        ctx.moveTo(rim.x, rim.y);
+        for (let i = 0; i <= 12; i++) {
+          const point = pointAt(i * strength / 12);
+          ctx.lineTo(point.x, point.y);
+        }
+        ctx.stroke();
+
+        ctx.fillStyle = color.fill;
+        for (let i = 0; i < 5; i++) {
+          const t = (flow * 9 + i / 5) % 1;
+          if (t > strength) continue;
+          const point = pointAt(t);
+          ctx.globalAlpha = strength * (1 - t * 0.6);
+          ctx.beginPath();
+          ctx.arc(point.x + direction * 3, point.y, ctx.lineWidth * 0.45, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
     }
 
     function renderWaterStream(source, target, surface, color, flow) {
