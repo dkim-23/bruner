@@ -1746,10 +1746,17 @@
       { angle: 120, title: '120° · 둔각' }
     ];
 
-    function getWaterTriangle(angle) {
+    function getWaterTriangle(angle, turnProgress) {
       const radians = angle * Math.PI / 180;
-      const A = { x: -State.b * Math.cos(radians), y: -State.b * Math.sin(radians) };
-      const B = { x: -State.a, y: 0 };
+      const originalA = { x: -State.b * Math.cos(radians), y: -State.b * Math.sin(radians) };
+      const originalB = { x: -State.a, y: 0 };
+      const rotation = -Math.atan2(-originalA.y, originalB.x - originalA.x) * turnProgress;
+      const rotate = ({ x, y }) => ({
+        x: x * Math.cos(rotation) - y * Math.sin(rotation),
+        y: x * Math.sin(rotation) + y * Math.cos(rotation)
+      });
+      const A = rotate(originalA);
+      const B = rotate(originalB);
       const C = { x: 0, y: 0 };
 
       // 삼각형의 바깥쪽으로 각 변에 정사각형을 세운다.
@@ -1775,7 +1782,7 @@
         A, B, C, sqA, sqB, sqC, left, top,
         width: Math.max(...xs) - left,
         height: Math.max(...ys) - top,
-        capacity: angle === 90 ? State.c2 : (A.x - B.x) ** 2 + (A.y - B.y) ** 2
+        capacity: angle === 90 ? State.c2 : (originalA.x - originalB.x) ** 2 + originalA.y ** 2
       };
     }
 
@@ -1789,9 +1796,12 @@
     }
 
     function renderWaterMode() {
-      const remaining = Math.max(0, 1 - State.waterProgress / (1 - waterTravelShare));
-      const received = Math.max(0, (State.waterProgress - waterTravelShare) / (1 - waterTravelShare));
-      const models = waterCases.map(({ angle }) => getWaterTriangle(angle));
+      const turnShare = 0.16;
+      const turn = Math.min(1, State.waterProgress / turnShare);
+      const flow = Math.max(0, (State.waterProgress - turnShare) / (1 - turnShare));
+      const remaining = Math.max(0, 1 - flow / (1 - waterTravelShare));
+      const received = Math.max(0, (flow - waterTravelShare) / (1 - waterTravelShare));
+      const models = waterCases.map(({ angle }) => getWaterTriangle(angle, turn * turn * (3 - 2 * turn)));
       const column = canvasW / models.length;
       const top = 60;
       const bottom = 52;
@@ -1816,7 +1826,7 @@
         };
         const { level, overflow, empty } = getWaterAmounts(model.capacity, received);
         drawLabel(title, x, y - 20, shapeOutline, 13);
-        renderWaterTriangle(geom, remaining, level, angle);
+        renderWaterTriangle(geom, remaining, level, angle, flow);
 
         const captionY = y + height * scale + 18;
         const c = Number(Math.sqrt(model.capacity).toFixed(2));
@@ -1838,7 +1848,7 @@
       });
     }
 
-    function renderWaterTriangle(geom, remaining, level, angle) {
+    function renderWaterTriangle(geom, remaining, level, angle, flow) {
       const { A, B, C, sqA, sqB, sqC } = geom;
       drawPolygon(sqA, shapeA.light, waterA.ink, 1.5);
       drawPolygon(sqB, shapeB.light, waterB.ink, 1.5);
@@ -1860,19 +1870,22 @@
       ctx.strokeStyle = shapeB.ink;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
+      const towardB = Math.atan2(B.y - C.y, B.x - C.x);
       if (angle === 90) {
-        ctx.moveTo(C.x - radius, C.y);
-        ctx.lineTo(C.x - radius, C.y - radius);
-        ctx.lineTo(C.x, C.y - radius);
+        const dx = radius * Math.cos(towardB);
+        const dy = radius * Math.sin(towardB);
+        ctx.moveTo(C.x + dx, C.y + dy);
+        ctx.lineTo(C.x + dx - dy, C.y + dy + dx);
+        ctx.lineTo(C.x - dy, C.y + dx);
       } else {
-        ctx.arc(C.x, C.y, radius, Math.PI, Math.PI + radians);
+        ctx.arc(C.x, C.y, radius, towardB, towardB + radians);
       }
       ctx.stroke();
       ctx.restore();
 
-      if (State.isPouring) {
-        renderWaterStream(sqA, yellow, surface, waterA);
-        renderWaterStream(sqB, red, surface, waterB);
+      if (State.isPouring && flow > 0) {
+        renderWaterStream(sqA, yellow, surface, waterA, flow);
+        renderWaterStream(sqB, red, surface, waterB, flow);
       }
       [
         [sqA, '$a^{2}$', shapeA.ink], [sqB, '$b^{2}$', shapeB.ink], [sqC, '$c^{2}$', shapeC.ink]
@@ -1965,28 +1978,19 @@
       return (top + bottom) / 2;
     }
 
-    function renderWaterStream(source, target, surface, color) {
+    function renderWaterStream(source, target, surface, color, flow) {
       const start = interpolateWaterPoint(source[0], source[3], 0.5);
       const center = getPolygonCenter(target);
       const lowerEdge = clipWaterSurface(target, surface).filter(point => Math.abs(point.y - surface) < 0.001);
       const end = lowerEdge.length
         ? { x: lowerEdge.reduce((sum, point) => sum + point.x, 0) / lowerEdge.length, y: surface }
         : target.reduce((lowest, point) => point.y > lowest.y ? point : lowest, center);
-      const lift = Math.max(12, Math.min(42, Math.abs(start.x - end.x) * 0.3));
-      const crown = Math.min(start.y, end.y) - lift;
-      const controlA = { x: start.x, y: crown };
-      const controlB = { x: end.x, y: crown };
-      const head = Math.min(1, State.waterProgress / waterTravelShare);
-      const tail = Math.max(0, (State.waterProgress - (1 - waterTravelShare)) / waterTravelShare);
-      const pointAt = t => {
-        // A falling stream travels faster after it crests.
-        const position = t * (0.75 + t * 0.25);
-        const left = interpolateWaterPoint(start, controlA, position);
-        const middle = interpolateWaterPoint(controlA, controlB, position);
-        const right = interpolateWaterPoint(controlB, end, position);
-        return interpolateWaterPoint(interpolateWaterPoint(left, middle, position),
-          interpolateWaterPoint(middle, right, position), position);
-      };
+      const head = Math.min(1, flow / waterTravelShare);
+      const tail = Math.max(0, (flow - (1 - waterTravelShare)) / waterTravelShare);
+      const pointAt = t => ({
+        x: start.x + (end.x - start.x) * t,
+        y: start.y + (end.y - start.y) * t * t
+      });
 
       ctx.save();
       ctx.lineCap = 'round';
@@ -2004,7 +2008,7 @@
       ctx.fillStyle = '#fff';
       ctx.globalAlpha = 0.65;
       for (let i = 0; i < 7; i++) {
-        const t = (head + State.waterProgress * 8 + i / 7) % 1;
+        const t = (head + flow * 8 + i / 7) % 1;
         if (t < tail || t > head) continue;
         const point = pointAt(t);
         ctx.beginPath();
@@ -2014,7 +2018,7 @@
       if (head === 1) {
         ctx.fillStyle = color.fill;
         for (let i = 0; i < 5; i++) {
-          const phase = (State.waterProgress * 12 + i / 5) % 1;
+          const phase = (flow * 12 + i / 5) % 1;
           ctx.globalAlpha = 1 - phase;
           ctx.beginPath();
           ctx.arc(end.x + (i - 2) * phase * 6, end.y - 36 * phase * (1 - phase), 1.5, 0, Math.PI * 2);
